@@ -30,6 +30,11 @@ python3 \
   dump_nvs fw/oem_dump.bin -partition nvs -nvs_output_type json
 ```
 
+For ESPHome work, keep `esphome/example.yaml` as the published git-based
+example. For local compile/run testing, render `esphome/testing.yaml` with
+`mise run render-test` and use that generated file for validation so the local
+component sources are tested instead of the GitHub checkout.
+
 Run `mise exec -- markdownlint-cli2 AGENTS.md` after changing this guide or any
 new Markdown files you add.
 

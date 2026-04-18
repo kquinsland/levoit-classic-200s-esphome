@@ -1,8 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cstdio>
 #include <cstdint>
-#include <deque>
-#include <vector>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/number/number.h"
@@ -137,7 +137,17 @@ protected:
   static constexpr uint8_t SYNC_BYTE = 0xA5;
   static constexpr size_t HEADER_LENGTH = 6;
   static constexpr size_t STATUS_LENGTH = 15;
+  static constexpr size_t RX_BUFFER_CAPACITY = 512;
   static constexpr size_t MAX_PAYLOAD_LENGTH = 0x5DC;
+  static constexpr size_t MAX_COMMAND_BODY_LENGTH = 6;
+  static constexpr size_t MAX_DECODED_BODY_LENGTH = STATUS_LENGTH;
+  static constexpr size_t MAX_DECODED_APP_PAYLOAD_LENGTH =
+      4 + MAX_DECODED_BODY_LENGTH;
+  static constexpr size_t MAX_APP_PAYLOAD_LENGTH = 4 + MAX_COMMAND_BODY_LENGTH;
+  static constexpr size_t MAX_FRAME_LENGTH =
+      HEADER_LENGTH + MAX_APP_PAYLOAD_LENGTH;
+  static constexpr size_t COMMAND_QUEUE_CAPACITY = 8;
+  static constexpr size_t MAX_FRAMES_PER_LOOP = 4;
   static constexpr uint8_t FLAG_KIND = 0x02;
   static constexpr uint8_t FLAG_ACK = 0x10;
   static constexpr uint8_t FLAG_ACK_REQUESTED = 0x20;
@@ -165,58 +175,88 @@ protected:
     int8_t current_temperature{0};
   };
 
+  struct PublishedState {
+    bool valid{false};
+    uint8_t version_patch{0};
+    uint8_t version_minor{0};
+    uint8_t version_major{0};
+    uint8_t current_humidity{0};
+    int8_t current_temperature{0};
+    bool have_water_lacking_state{false};
+    bool water_lacking{false};
+    bool power_enabled{false};
+    bool display_enabled{false};
+    bool auto_stop{false};
+    uint8_t mode_index{0};
+    uint8_t target_humidity{45};
+    uint8_t manual_intensity{1};
+  };
+
   struct QueuedCommand {
     uint16_t opcode;
-    std::vector<uint8_t> body;
     bool ack_requested;
+    uint8_t body_length;
+    std::array<uint8_t, MAX_COMMAND_BODY_LENGTH> body{};
   };
 
   struct PendingCommand {
     uint8_t sequence;
     uint16_t opcode;
-    std::vector<uint8_t> payload;
     bool ack_requested;
     uint8_t attempts;
     uint32_t last_send_ms;
+    uint8_t payload_length;
+    std::array<uint8_t, MAX_APP_PAYLOAD_LENGTH> payload{};
   };
 
   struct DecodedFrame {
     uint8_t flags;
     uint8_t sequence;
-    std::vector<uint8_t> payload;
+    size_t payload_length;
+    std::array<uint8_t, MAX_DECODED_APP_PAYLOAD_LENGTH> payload{};
   };
 
   void read_uart_();
   void process_rx_buffer_();
   bool try_parse_frame_(DecodedFrame &frame);
-  bool parse_app_payload_(const std::vector<uint8_t> &payload, uint16_t &opcode,
-                          uint8_t &status, std::vector<uint8_t> &body) const;
+  bool parse_app_payload_(const DecodedFrame &frame, uint16_t &opcode,
+                          uint8_t &status, const uint8_t *&body,
+                          size_t &body_length) const;
   void handle_frame_(const DecodedFrame &frame);
-  void handle_status_body_(const std::vector<uint8_t> &body);
+  void handle_status_body_(const uint8_t *body, size_t body_length);
   void publish_state_();
   void increment_decode_failures_(const char *reason);
   void maybe_send_transport_ack_(const DecodedFrame &frame, uint16_t opcode,
                                  bool app_valid);
 
   void queue_status_query_();
-  void queue_command_(uint16_t opcode, std::vector<uint8_t> body,
+  void queue_command_(uint16_t opcode, std::initializer_list<uint8_t> body,
                       bool ack_requested = true);
   void maybe_send_next_command_();
   void transmit_pending_(bool retry);
   void check_pending_timeout_();
   bool has_pending_or_queued_query_() const;
 
-  std::vector<uint8_t>
-  build_app_payload_(uint16_t opcode, const std::vector<uint8_t> &body) const;
-  std::vector<uint8_t> build_frame_(uint8_t flags, uint8_t sequence,
-                                    const std::vector<uint8_t> &payload) const;
+  size_t build_app_payload_(uint16_t opcode, const uint8_t *body,
+                            size_t body_length, uint8_t *payload,
+                            size_t payload_capacity) const;
+  size_t build_frame_(uint8_t flags, uint8_t sequence, const uint8_t *payload,
+                      size_t payload_length, uint8_t *frame,
+                      size_t frame_capacity) const;
   uint8_t compute_checksum_(uint8_t flags, uint8_t sequence,
-                            const std::vector<uint8_t> &payload) const;
+                            const uint8_t *payload,
+                            size_t payload_length) const;
+  uint8_t compute_rx_checksum_(uint8_t flags, uint8_t sequence,
+                               size_t payload_length) const;
+
+  uint8_t rx_buffer_at_(size_t offset) const;
+  void rx_buffer_pop_front_(size_t count);
+  size_t command_queue_index_(size_t offset) const;
 
   void queue_manual_mode_commands_();
   void queue_auto_mode_commands_();
   OperatingMode current_mode_() const;
-  std::string mcu_firmware_version_string_() const;
+  void format_mcu_firmware_version_();
   void publish_control_states_(OperatingMode mode, bool optimistic);
 
   sensor::Sensor *current_humidity_sensor_{nullptr};
@@ -233,6 +273,7 @@ protected:
   LevoitManualIntensityNumber *manual_intensity_number_{nullptr};
 
   StatusState status_{};
+  PublishedState published_state_{};
   bool have_status_{false};
 
   uint8_t next_sequence_{0};
@@ -245,11 +286,16 @@ protected:
   OperatingMode last_non_off_mode_{OperatingMode::AUTO};
   bool have_water_lacking_state_{false};
 
-  std::vector<uint8_t> rx_buffer_;
-  std::deque<QueuedCommand> command_queue_;
+  std::array<uint8_t, RX_BUFFER_CAPACITY> rx_buffer_{};
+  size_t rx_buffer_head_{0};
+  size_t rx_buffer_size_{0};
+  std::array<QueuedCommand, COMMAND_QUEUE_CAPACITY> command_queue_{};
+  size_t command_queue_head_{0};
+  size_t command_queue_size_{0};
   PendingCommand pending_{};
   bool has_pending_{false};
   uint32_t decode_failures_{0};
+  char mcu_firmware_version_buffer_[16]{};
   LazyCallbackManager<void(uint8_t)> button_event_callback_{};
 };
 
