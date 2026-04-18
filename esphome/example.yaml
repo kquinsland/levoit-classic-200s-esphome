@@ -12,11 +12,10 @@ esp32:
         type: esp-idf
 
 external_components:
-    # TODO when done testing: change to actual `git` source
-    # https://github.com/kquinsland/levoit-classic-200s-esphome
     - source:
-          type: local
-          path: components
+          type: git
+          ref: main
+          url: https://github.com/kquinsland/levoit-classic-200s-esphome
       components: [ levoit_humidifier ]
 
 logger:
