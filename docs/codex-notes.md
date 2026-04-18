@@ -1002,3 +1002,95 @@ Interpretation:
   - app/cloud catches up later
 - The Wi-Fi button path is different and does use dedicated `0xd102` / `0xd103`
   threshold/event packets.
+
+## 2026-04-18: MCU Firmware Update Path Findings
+
+Target in Ghidra remained `ota_1.elf` at
+`/home/karl/Projects/levoit-re/fw/split/ota_1.elf`.
+
+### Separate MCU firmware inventory exists
+
+- `4011a224`: `vesync_device_info_init`
+  - initializes two OTA inventory records in RAM.
+  - the first record is plugin name `mcuFw` with OTA type `0x10`.
+  - the second record is plugin name `mainFw` with OTA type `1`.
+- `40119f80`: `vesync_device_get_fw_info_by_idx`
+  - reads those 0x28-byte firmware-info records back out for reporting.
+- `4011be5c`: `vesync_production_report_to_server`
+- `401149cc`: `vesync_update_dev_info`
+  - both include the `firmwareInfos` array and expose `pluginName`,
+    `version`, `priority`, and `isMainFw` to the cloud/backend.
+- `40114734`: `vesync_report_firm_up`
+  - upgrade status reports also key off the same OTA record layout.
+
+### MCU version source
+
+- `4017891c`: `humidifier_update_dev_status`
+  - still parses the fixed 15-byte MCU status blob.
+  - on the first valid status frame, bytes `2.1.0` are formatted as the MCU
+    version string `major.minor.patch`.
+  - that version is stored with `vesync_device_update_fw_ver(0x10, ...)`, so
+    OTA type `0x10` is definitively the MCU firmware slot.
+
+### Cloud-triggered `upFirmware` path is main-firmware-only
+
+- `401828f8`: `HandleBypassUpFirmware`
+  - handles bypass method `upFirmware`.
+  - compares the inbound `pluginName` against `FUN_40119f34(1)`, which resolves
+    to the `mainFw` record, not `mcuFw`.
+  - calls `FUN_4011a014(1, ...)`, again selecting OTA type `1`.
+- Current conclusion:
+  - the reachable cloud-triggered upgrade launcher in this firmware is wired to
+    `mainFw`.
+  - no equivalent recovered launcher for OTA type `0x10` / `mcuFw` was found in
+    this pass.
+
+### OTA worker has two branches
+
+- `4011b7ec`: `ProcessMainFirmwareUpgrade`
+  - this is the OTA task entry created by `vesync_ota_init()`.
+  - branch 1:
+    - calls `4017cbe4` when the selected OTA record's mode byte equals `1`.
+    - that path is standard ESP32 self-OTA:
+      - validates the Vesync 0x80-byte image header
+      - `esp_ota_begin`
+      - `esp_ota_write`
+      - `esp_ota_end`
+      - `esp_ota_set_boot_partition`
+  - branch 2:
+    - calls `4011d104` with `param_5 == 1` when the mode byte is not `1`.
+    - that path downloads the image over HTTP and stages it into a partition
+      named `storage`.
+- `4017d184`: `vhal_ota_save_bin_file`
+  - erases the `storage` partition on the first write and then appends
+    downloaded chunks into flash.
+
+### What was not found
+
+- No recovered caller was found that launches the OTA task for firmware type
+  `0x10` / `mcuFw`.
+- No recovered routine was found that:
+  - reads the staged image back out of the `storage` partition
+  - packetizes it into a bulk UART bootloader/update protocol
+  - streams it to the external humidifier MCU
+- The recovered humidifier UART layer still only shows:
+  - small control commands
+  - status query / status update
+  - production/testmode commands
+  - MCU reboot
+- No chunked raw-UART flashing path or MCU bootloader handshake has been
+  identified yet.
+
+### Current working conclusion
+
+- This firmware definitely models the MCU firmware as a separate OTA target and
+  reports its version independently.
+- The firmware also contains a non-main OTA branch that downloads an image into
+  a dedicated `storage` partition instead of writing directly into the ESP32 OTA
+  partition.
+- But the final ESP32 -> MCU flashing stage was not recovered in this image.
+- Best current hypothesis:
+  - either the MCU-update handoff is implemented elsewhere / indirectly and has
+    not been resolved yet,
+  - or this build contains only the staging/reporting pieces for MCU firmware
+    update and not the final UART transfer logic.
