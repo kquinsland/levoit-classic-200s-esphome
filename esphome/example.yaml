@@ -10,6 +10,15 @@ esp32:
     variant: "esp32"
     framework:
         type: esp-idf
+        advanced:
+            # At least on my device, the ESPHome bootloader prints:
+            # Bootloader supports SRAM1 as IRAM (+40KB). Set sram1_as_iram: true under esp32 > framework > advanced
+            sram1_as_iram: true
+
+        sdkconfig_options:
+            # At least on my device, it's a single-core.
+            # ESP32 Chip: ESP32 rev1.0, 1 core(s)
+            CONFIG_FREERTOS_UNICORE: y
 
 external_components:
     - source:
