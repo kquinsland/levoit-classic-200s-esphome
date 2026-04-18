@@ -1,0 +1,109 @@
+substitutions:
+    name: levoit-classic-200s
+    friendly_name: Levoit Classic 200S
+
+esphome:
+    name: ${name}
+    friendly_name: ${friendly_name}
+
+esp32:
+    variant: "esp32"
+    framework:
+        type: esp-idf
+
+external_components:
+    # TODO when done testing: change to actual `git` source
+    # https://github.com/kquinsland/levoit-classic-200s-esphome
+    - source:
+          type: local
+          path: components
+      components: [ levoit_humidifier ]
+
+logger:
+
+# Add your own Wi-Fi, API, OTA, MQTT, and Home Assistant integrations here.
+packages:
+    my_config: !include my_config.yaml
+
+uart:
+    id: mcu_uart
+    # The MCU expects 9600/8n1
+    # It will expect the ESP to transmit out of GPIO17 so make sure you get this right!
+    tx_pin: GPIO17
+    rx_pin: GPIO16
+    baud_rate: 9600
+    rx_buffer_size: 512
+
+levoit_humidifier:
+    id: humidifier
+    uart_id: mcu_uart
+    # The component will poll the MCU but
+    update_interval: 5s
+
+    # The MCU sends a packet to the ESP32 when the WiFi button is pressed and held for different intervals.
+    # A brief tap of the WiFi button toggles the display on and off and does not send a button event packet to the ESP32.
+    # After 5 seconds, the MCU sends - in **quick** succession - a button event packet with code 2, then when you lift your
+    #   finger off the button, it sends event packet with code 3.
+    # The OEM firmware did not differentiate between code 2 and 3; either would send it into WiFi config mode.
+    # The MCU also sends an event at 15 seconds which was meant to trigger a factory reset. Shortly after this
+    #    the MCU will power the mister/fan/display off; presumably because it's expecting the ESP32 to wipe the user data.
+    # Fortunately, the MCU doesn't know/care about weather or not the ESP32 is provisioned!
+    # This means that we can send a packet to the MCU and it will do the needful.
+    on_button_event:
+        then:
+            - lambda: |-
+                  switch (button_code) {
+                    case 2:
+                      ESP_LOGI("levoit_humidifier.demo",
+                               "Handling first long-hold threshold button event");
+                      break;
+                    case 3:
+                      ESP_LOGI("levoit_humidifier.demo",
+                               "Handling Wi-Fi config / 5-second hold button event");
+                      break;
+                    case 4:
+                      ESP_LOGI("levoit_humidifier.demo",
+                               "Handling factory reset / 15-second hold button event");
+                      break;
+                    default:
+                      ESP_LOGI("levoit_humidifier.demo",
+                               "Handling unknown MCU button event code %u",
+                               button_code);
+                      break;
+                  }
+
+    current_humidity:
+        name: "Current Humidity"
+
+    temperature:
+        name: "Current Temperature"
+
+    mcu_firmware_version:
+        name: "MCU Firmware Version"
+
+    water_lacking:
+        name: "Out Of Water"
+
+    power:
+        name: "Power"
+
+    display:
+        name: "Display"
+
+    auto_stop:
+        name: "Auto Stop"
+
+    mode:
+        name: "Mode"
+
+    target_humidity:
+        name: "Target Humidity"
+        mode: slider
+
+    manual_intensity:
+        name: "Manual Intensity"
+        mode: slider
+
+    # Useful for debugging / diagnostics. This counter should always be zero.
+    packet_decode_failures:
+        name: "Packet Decode Failures"

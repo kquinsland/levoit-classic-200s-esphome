@@ -1,0 +1,4 @@
+# Ghidra MCP is best as `uv` for stdio
+[mcp_servers.ghidra]
+command = "uv"
+args = ["run", "ghidra/plugins/mcp/bridge_mcp_ghidra.py"]

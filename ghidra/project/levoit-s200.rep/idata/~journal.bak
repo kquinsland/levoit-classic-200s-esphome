@@ -1,0 +1,3 @@
+FADD:/split
+IADD:00000000:/split/ota_1.elf
+IDSET:/split/ota_1.elf:7f0119c8735156028223839

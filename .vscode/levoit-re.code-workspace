@@ -1,0 +1,28 @@
+{
+    "folders": [
+        {
+            "path": ".."
+        }
+    ],
+    "settings": {
+        "cSpell.words": [
+            "EEPROM",
+            "esphome",
+            "esptool",
+            "fatfs",
+            "flashrom",
+            "Ghidra",
+            "Levoit",
+            "littlefs",
+            "LOGI",
+            "pinact",
+            "prek",
+            "vdmpmqtt",
+            "vesync",
+            "webp",
+            "Winbond",
+            "Desolder",
+            "desoldering"
+        ]
+    }
+}

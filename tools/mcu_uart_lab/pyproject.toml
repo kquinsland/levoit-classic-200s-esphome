@@ -1,0 +1,40 @@
+[project]
+name = "levoit-mcu-lab"
+version = "0.1.0"
+description = "Lab tool for interacting with the Levoit humidifier MCU over UART."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+  "pyserial>=3.5",
+  "textual>=0.61.1",
+]
+
+[project.scripts]
+mcu-lab = "levoit_mcu_lab.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3.5",
+  "ruff>=0.11.8",
+  "ty>=0.0.1a16",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.ty.environment]
+python-version = "3.13"
+
+[tool.ty.src]
+include = ["src/**/*.py", "tests/**/*.py"]

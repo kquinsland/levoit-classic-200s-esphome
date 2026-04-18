@@ -1,0 +1,4 @@
+# See: https://yamllint.readthedocs.io/en/stable/configuration.html
+---
+rules:
+    line-length: false
